@@ -27,13 +27,15 @@ def get_trusted_context(agent_id: str = "default_agent") -> SecurityContext:
         execution_mode=execution_mode
     )
 
+ALLOWED_ENVIRONMENTS = {"local", "staging", "production"}
+
 def evaluate_context(capability: str, context: SecurityContext) -> ContextDecision:
     """
     Evaluates if the capability is authorized in the given security context.
-    Must fail-closed (BLOCK by default for unknown modes).
+    Must fail-closed (BLOCK by default for unknown environments/modes).
     """
     # Fail closed for unknown environments
-    if context.environment not in ["local"]:
+    if context.environment not in ALLOWED_ENVIRONMENTS:
         return ContextDecision(
             decision="BLOCK",
             capability=capability,

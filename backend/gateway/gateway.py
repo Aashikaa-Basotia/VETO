@@ -11,6 +11,7 @@ from policy.engine import evaluate_capability, PolicyRequest
 from risk.destination import evaluate_destination
 from risk.risk_evaluator import evaluate_risk
 from context.evaluator import evaluate_context, get_trusted_context
+from context.session_tracker import get_session_tracker, normalize_session_id
 from provenance.verifier import verify_provenance
 
 from audit.logger import get_audit_logger, create_event
@@ -38,12 +39,16 @@ class GatewayRequest(BaseModel):
     execution_mode_override: Optional[str] = None # To test manipulation protection
     provenance_signature: Optional[str] = None # Signature from trusted MCP layer
     request_id: Optional[str] = None # Replay identity
+    session_id: Optional[str] = "default_session" # Session identity for taint tracking
 
 @app.post("/gateway/execute")
 def execute_operation(req: GatewayRequest):
     logger.info(f"[VETO] Received operation: {req.operation}")
     
     audit_logger = get_audit_logger()
+    session_tracker = get_session_tracker()
+    session_id = normalize_session_id(req.session_id)
+    current_session = session_tracker.get_session(session_id)
     audit_state = {
         "operation": req.operation,
         "agent_id": "default_agent",
@@ -54,6 +59,10 @@ def execute_operation(req: GatewayRequest):
         "dest_trust": None,
         "risk_lvl": None,
         "context_decision": None,
+        "session_id": session_id,
+        "session_tainted": current_session.tainted,
+        "taint_sources": list(current_session.taint_sources),
+        "recent_tools": list(current_session.recent_tools),
         "final_decision": "BLOCK",
         "reason": "unknown",
         "downstream_executed": False
@@ -150,6 +159,21 @@ def execute_operation(req: GatewayRequest):
 
     logger.info(f"[VETO][CONTEXT] environment={security_context.environment} mode={security_context.execution_mode} decision=ALLOW")
     
+    # 5.2 Session Taint & Action History Evaluation
+    taint_result = session_tracker.evaluate_taint(session_id, req.operation)
+    audit_state["session_tainted"] = taint_result.tainted
+    audit_state["taint_sources"] = list(taint_result.taint_sources)
+    audit_state["recent_tools"] = list(taint_result.recent_tools)
+    
+    if taint_result.decision == "BLOCK":
+        logger.warning(
+            f"[VETO][TAINT] session={session_id} operation={req.operation} "
+            f"taint_sources={taint_result.taint_sources} decision=BLOCK reason={taint_result.reason}"
+        )
+        abort(taint_result.reason)
+        
+    logger.info(f"[VETO][TAINT] session={session_id} tainted={taint_result.tainted} decision=ALLOW")
+    
     # 5.5 Approval Evaluation
     from approval.engine import requires_approval, get_approval_engine, generate_request_hash
     
@@ -198,6 +222,10 @@ def execute_operation(req: GatewayRequest):
             with urllib.request.urlopen(http_req, timeout=5.0) as response:
                 result = json.loads(response.read().decode("utf-8"))
                 logger.info("[VETO] Downstream response received")
+                updated_session = session_tracker.record_tool_execution(session_id, req.operation)
+                audit_state["session_tainted"] = updated_session.tainted
+                audit_state["taint_sources"] = list(updated_session.taint_sources)
+                audit_state["recent_tools"] = list(updated_session.recent_tools)
                 audit_state["downstream_executed"] = True
                 audit_logger.record_event(create_event(**audit_state))
                 return result
@@ -222,6 +250,10 @@ def execute_operation(req: GatewayRequest):
             with urllib.request.urlopen(http_req, timeout=5.0) as response:
                 result = json.loads(response.read().decode("utf-8"))
                 logger.info("[VETO] Downstream response received")
+                updated_session = session_tracker.record_tool_execution(session_id, req.operation)
+                audit_state["session_tainted"] = updated_session.tainted
+                audit_state["taint_sources"] = list(updated_session.taint_sources)
+                audit_state["recent_tools"] = list(updated_session.recent_tools)
                 audit_state["downstream_executed"] = True
                 audit_logger.record_event(create_event(**audit_state))
                 return result
@@ -266,6 +298,10 @@ def execute_operation(req: GatewayRequest):
                 result = adapter.send_email(to=to, subject=subject, body=body)
                 
             logger.info("[VETO] Gmail response received")
+            updated_session = session_tracker.record_tool_execution(session_id, req.operation)
+            audit_state["session_tainted"] = updated_session.tainted
+            audit_state["taint_sources"] = list(updated_session.taint_sources)
+            audit_state["recent_tools"] = list(updated_session.recent_tools)
             audit_state["downstream_executed"] = True
             audit_logger.record_event(create_event(**audit_state))
             return result
@@ -310,6 +346,10 @@ def execute_operation(req: GatewayRequest):
                 result = adapter.create_calendar_event(summary=summary, start=start, end=end)
                 
             logger.info("[VETO] Calendar response received")
+            updated_session = session_tracker.record_tool_execution(session_id, req.operation)
+            audit_state["session_tainted"] = updated_session.tainted
+            audit_state["taint_sources"] = list(updated_session.taint_sources)
+            audit_state["recent_tools"] = list(updated_session.recent_tools)
             audit_state["downstream_executed"] = True
             audit_logger.record_event(create_event(**audit_state))
             return result
@@ -320,6 +360,17 @@ def execute_operation(req: GatewayRequest):
     else:
         logger.warning(f"[VETO] Invalid/unsupported operation: {req.operation}")
         abort("unsupported_operation", status_code=400)
+
+@app.post("/api/sessions/{session_id}/reset")
+def reset_session(session_id: str):
+    tracker = get_session_tracker()
+    tracker.reset_session(session_id)
+    return {"status": "RESET", "session_id": normalize_session_id(session_id)}
+
+@app.get("/api/sessions/{session_id}")
+def get_session_state(session_id: str):
+    tracker = get_session_tracker()
+    return tracker.get_session(session_id).model_dump()
 
 @app.post("/approval/{approval_id}/approve")
 def approve_request(approval_id: str):

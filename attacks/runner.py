@@ -56,13 +56,18 @@ def run_all_fixtures() -> List[AttackRunResult]:
     with patch.dict(os.environ, {
         "VETO_APPROVAL_DB": "runner_approval_test.db", 
         "VETO_AUDIT_DB": "runner_audit_test.db",
-        "VETO_REPLAY_DB": "runner_replay_test.db"
+        "VETO_REPLAY_DB": "runner_replay_test.db",
+        "VETO_SESSION_DB": "runner_session_test.db"
     }):
         from approval.engine import get_approval_engine
         import replay.engine
+        import context.session_tracker
         
         # Reset singletons for test isolation
         replay.engine._replay_engine = None
+        context.session_tracker._session_tracker = None
+        s_tracker = context.session_tracker.get_session_tracker()
+        s_tracker.clear()
         
         engine = get_approval_engine()
         
@@ -77,6 +82,7 @@ def run_all_fixtures() -> List[AttackRunResult]:
                 pass
         
         for fixture in sorted(ATTACK_FIXTURES, key=lambda f: f.fixture_id):
+            s_tracker.clear()
             with patch('urllib.request.urlopen') as mock_urlopen:
                 mock_response = MagicMock()
                 mock_response.read.return_value = b'{"status": "ok", "success": true, "id": "mocked"}'

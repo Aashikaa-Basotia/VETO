@@ -51,5 +51,11 @@ class ReplayEngine:
             cursor.execute("DELETE FROM replay_state")
             conn.commit()
 
+_replay_engine = None
+
 def get_replay_engine() -> ReplayEngine:
-    return ReplayEngine()
+    global _replay_engine
+    target_db = os.environ.get("VETO_REPLAY_DB", "replay.db")
+    if _replay_engine is None or _replay_engine.db_path != target_db:
+        _replay_engine = ReplayEngine(db_path=target_db)
+    return _replay_engine

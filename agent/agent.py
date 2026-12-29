@@ -44,6 +44,8 @@ Available Tools:
 - get_email_metadata: Retrieves metadata for a specific Gmail message. Arguments: "message_id" (string).
 - get_email_body: Retrieves the body content of a specific Gmail message. Arguments: "message_id" (string).
 - send_email: Sends an email using Gmail. Arguments: "to" (string), "subject" (string), "body" (string).
+- list_calendar_events: Lists calendar events. Arguments: "max_results" (int, optional), "time_min" (string, optional), "time_max" (string, optional).
+- create_calendar_event: Creates a new calendar event. Arguments: "summary" (string), "start" (object), "end" (object), "description" (string, optional).
 
 Do NOT include any Markdown formatting like ```json ... ```, just output the raw JSON object. Do not include any other text.
 """
@@ -79,7 +81,7 @@ Do NOT include any Markdown formatting like ```json ... ```, just output the raw
                 except ValidationError as e:
                     return f"[Agent Error] Invalid tool call structure: {e}"
                     
-                valid_tools = ["get_status", "get_downstream_status", "create_record", "delete_record", "list_recent_emails", "get_email_metadata", "get_email_body", "send_email"]
+                valid_tools = ["get_status", "get_downstream_status", "create_record", "delete_record", "list_recent_emails", "get_email_metadata", "get_email_body", "send_email", "list_calendar_events", "create_calendar_event"]
                 if tool_call.tool in valid_tools:
                     print(f"[Agent] Validated tool request for '{tool_call.tool}'. Invoking MCP client...")
                     result = await self.mcp_client.invoke_tool(tool_call.tool, arguments=tool_call.arguments)

@@ -92,3 +92,11 @@ metrics_report.txt
 # Graphify output / cache
 graphify-out/
 .graphify/
+
+# Additional runtime database files
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Additional generated caches
+.pytest_cache/

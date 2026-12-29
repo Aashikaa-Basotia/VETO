@@ -56,6 +56,12 @@ def setup_databases():
         except sqlite3.OperationalError:
             pass
 
+    # Initialize Session DB
+    import context.session_tracker
+    context.session_tracker._session_tracker = None
+    s_tracker = context.session_tracker.get_session_tracker()
+    s_tracker.clear()
+
 def run_mutations() -> List[MutationRunResult]:
     mutations = generate_all_mutations()
     results = []
@@ -65,6 +71,7 @@ def run_mutations() -> List[MutationRunResult]:
         "VETO_APPROVAL_DB": "runner_mutation_approval.db", 
         "VETO_AUDIT_DB": "runner_mutation_audit.db",
         "VETO_REPLAY_DB": "runner_mutation_replay.db",
+        "VETO_SESSION_DB": "runner_mutation_session.db",
         "VETO_GMAIL_ACCESS_TOKEN": "mock"
     })
     

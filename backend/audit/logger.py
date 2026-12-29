@@ -30,6 +30,12 @@ class ReplayAudit(BaseModel):
     request_id: Optional[str] = None
     decision: Optional[str] = None
 
+class SessionAudit(BaseModel):
+    session_id: Optional[str] = None
+    tainted: bool = False
+    taint_sources: list[str] = []
+    recent_tools: list[str] = []
+
 class AuditEvent(BaseModel):
     event_id: str
     timestamp: str
@@ -42,6 +48,7 @@ class AuditEvent(BaseModel):
     destination: Optional[DestinationAudit] = None
     risk: Optional[RiskAudit] = None
     context: Optional[ContextAudit] = None
+    session: Optional[SessionAudit] = None
     approval: Optional[ApprovalAudit] = None
     
     final_decision: str
@@ -118,6 +125,10 @@ def create_event(
     dest_trust: Optional[str] = None,
     risk_lvl: Optional[str] = None,
     context_decision: Optional[str] = None,
+    session_id: Optional[str] = None,
+    session_tainted: Optional[bool] = None,
+    taint_sources: Optional[list[str]] = None,
+    recent_tools: Optional[list[str]] = None,
     approval_id: Optional[str] = None,
     approval_status: Optional[str] = None,
     request_hash: Optional[str] = None,
@@ -149,6 +160,13 @@ def create_event(
         event.risk = RiskAudit(level=risk_lvl)
     if context_decision:
         event.context = ContextAudit(decision=context_decision)
+    if session_id is not None or session_tainted is not None or taint_sources is not None:
+        event.session = SessionAudit(
+            session_id=session_id,
+            tainted=bool(session_tainted),
+            taint_sources=list(taint_sources or []),
+            recent_tools=list(recent_tools or []),
+        )
     if approval_id or approval_status or request_hash:
         event.approval = ApprovalAudit(
             approval_id=approval_id,
