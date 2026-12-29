@@ -109,24 +109,6 @@ Results pulled directly from [docs/reports/evaluation_report.json](docs/reports/
 
 ---
 
-## Dashboard Preview
-
-VETO includes an **Earthy Architectural** React 19 dashboard featuring a full-width top navigation bar, a cinematic Deep Olive entry reveal, a `1px` SVG 8-stage pipeline diagram, and live views connected to FastAPI:
-
-- **Overview** — Editorial hero, live KPI strip, Deep Olive interactive pipeline diagram, and recent decisions ledger.
-- **Decisions** — Filterable runtime decision ledger with session taint indicators and expandable JSON payload inspector.
-- **Approvals** — Human-in-the-loop queue with SHA-256 request-hash binding and `Approve` / `Reject` actions.
-- **Cross-Service** — Vertical architectural timeline visualizing indirect prompt injection (`read_email` → Taint → `send_email` `BLOCKED`) and destination-mismatch isolation.
-- **Incoming Emails** — Read-only review of watcher-discovered emails with advisory Ollama risk classifications and summaries.
-- **Evaluation** — Attack fixture and mutation operator metrics plus confusion matrix summary.
-- **Benchmarks** — Gateway decision-path latency table and per-stage micro-benchmarks.
-- **Audit Trail** — Immutable SQLite event log with taint-only filter and JSON export.
-
-<!-- Screenshots in docs/screenshots/ reflect the earlier layout; refresh after running `npm run dev` -->
-<!-- ![VETO Dashboard Overview](docs/screenshots/final_overview.png) -->
-
----
-
 ## Tech Stack
 
 | Layer | Technology |
