@@ -20,6 +20,12 @@ export interface SecurityDecision {
   destination?: { trust: string; destination?: string };
   risk?: { level: string; capability?: string };
   context?: { decision: string; mode?: string };
+  session?: {
+    session_id?: string | null;
+    tainted?: boolean;
+    taint_sources?: string[];
+    recent_tools?: string[];
+  };
   approval?: { status: string; approval_id?: string };
 }
 

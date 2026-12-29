@@ -1,7 +1,13 @@
 import React, { useEffect, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { getApprovals, approveRequest, rejectRequest } from '../services/api';
-import { CheckCircle2, Clock, AlertCircle, RefreshCw, Shield } from 'lucide-react';
 import type { ApprovalRequest } from '../types';
+
+const statusPill = (status: ApprovalRequest['status']) => {
+  if (status === 'APPROVED') return 'text-[#2F3A24] border-[#4A5638] bg-[#E4E7DC]';
+  if (status === 'REJECTED') return 'text-[#A64B3C] border-[#A64B3C] bg-[#A64B3C]/10';
+  return 'text-[#655436] border-[#B5A17B] bg-[#B5A17B]/20';
+};
 
 export const Approvals: React.FC = () => {
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
@@ -9,18 +15,16 @@ export const Approvals: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [processingId, setProcessingId] = useState<string | null>(null);
-  const [actionMessage, setActionMessage] = useState<{ id: string; text: string; type: 'success' | 'error' } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; type: 'ok' | 'err' } | null>(null);
 
-  const reloadApprovals = () => {
+  const load = () => {
     setRefreshing(true);
     getApprovals()
-      .then(data => {
+      .then((data) => {
         setApprovals(data);
         setError(null);
       })
-      .catch(err => {
-        setError(err.message || "Failed to load approvals.");
-      })
+      .catch((err) => setError(err.message || 'Failed to load approvals.'))
       .finally(() => {
         setLoading(false);
         setRefreshing(false);
@@ -28,290 +32,169 @@ export const Approvals: React.FC = () => {
   };
 
   useEffect(() => {
-    let isMounted = true;
-    getApprovals()
-      .then(data => {
-        if (isMounted) {
-          setApprovals(data);
-          setLoading(false);
-        }
-      })
-      .catch(err => {
-        if (isMounted) {
-          setError(err.message || "Failed to load approvals.");
-          setLoading(false);
-        }
-      });
-    return () => {
-      isMounted = false;
-    };
+    load();
   }, []);
 
-  const handleApprove = async (id: string) => {
+  const handleAction = async (id: string, action: 'approve' | 'reject') => {
+    if (action === 'reject' && !window.confirm('Reject this request? Execution will remain blocked.')) {
+      return;
+    }
     setProcessingId(id);
-    setActionMessage(null);
+    setNotice(null);
     try {
-      await approveRequest(id);
-      setActionMessage({ id, text: "Request approved and authorized for execution.", type: "success" });
-      reloadApprovals();
+      if (action === 'approve') {
+        await approveRequest(id);
+        setNotice({ text: `Approved ${id}. Hash-bound retry is now authorized.`, type: 'ok' });
+      } else {
+        await rejectRequest(id);
+        setNotice({ text: `Rejected ${id}. Operation remains blocked.`, type: 'ok' });
+      }
+      load();
     } catch (err: any) {
-      setActionMessage({ id, text: err.response?.data?.detail || err.message, type: "error" });
+      setNotice({
+        text: err.response?.data?.detail || err.message || 'Action failed.',
+        type: 'err',
+      });
     } finally {
       setProcessingId(null);
     }
   };
 
-  const handleReject = async (id: string) => {
-    if (window.confirm("Reject this agent tool request? The action will remain blocked.")) {
-      setProcessingId(id);
-      setActionMessage(null);
-      try {
-        await rejectRequest(id);
-        setActionMessage({ id, text: "Request rejected. Tool execution remains blocked.", type: "success" });
-        reloadApprovals();
-      } catch (err: any) {
-        setActionMessage({ id, text: err.response?.data?.detail || err.message, type: "error" });
-      } finally {
-        setProcessingId(null);
-      }
-    }
-  };
-
-  const getRiskLevel = (op: string) => {
-    if (op === "send_email" || op === "delete_record") return { level: "HIGH", color: "text-[#C25D54]" };
-    if (op === "create_record" || op === "create_calendar_event") return { level: "MEDIUM", color: "text-[#D4A359]" };
-    return { level: "LOW", color: "text-[#8FA887]" };
-  };
-
-  if (loading) {
-    return (
-      <div className="flex flex-col items-center justify-center h-80 space-y-3">
-        <div className="w-6 h-6 border-2 border-[#A2B89A] border-t-transparent rounded-full animate-spin" />
-        <p className="text-[#A5A69C] font-mono text-xs uppercase tracking-wider">
-          Querying approval database (approval.db)...
-        </p>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="max-w-4xl mx-auto bg-[#C25D54]/10 border border-[#C25D54]/30 rounded-xl p-5 text-[#C25D54] space-y-2">
-        <div className="flex items-center gap-2 font-bold text-sm">
-          <AlertCircle size={18} /> Error fetching approvals
-        </div>
-        <p className="text-xs text-[#A5A69C]">{error}</p>
-      </div>
-    );
-  }
-
-  const pendingApprovals = approvals.filter(a => a.status === 'PENDING');
-  const resolvedApprovals = approvals.filter(a => a.status !== 'PENDING');
+  const pending = approvals.filter((a) => a.status === 'PENDING').length;
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between sm:items-end gap-4 border-b border-[#262C24] pb-5">
+    <div className="space-y-8">
+      <header className="border-b border-[#171916]/15 pb-7 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 mb-1.5">
-            <span className="text-[9.5px] font-mono tracking-[0.22em] text-[#A2B89A] uppercase font-medium">
-              HUMAN-IN-THE-LOOP ARBITRATION
-            </span>
-            <span className="text-[#6F736A] text-xs font-mono">SQLite (approval.db)</span>
-          </div>
-          <h1 className="font-serif text-2xl lg:text-3xl font-normal text-[#F0EEE5] tracking-tight">Human Authorization Center</h1>
-          <p className="text-[#A5A69C] text-xs mt-1 max-w-xl">
-            State-machine gate for state-changing agent actions. Every pending request is cryptographically bound to the SHA-256 hash of its exact tool arguments.
+          <div className="section-label mb-2">06 / Human-in-the-Loop</div>
+          <h1 className="font-serif text-4xl md:text-5xl font-normal text-[#171916] tracking-[-0.02em]">
+            Approval queue
+          </h1>
+          <p className="mt-2 text-base text-[#171916]/80">
+            Every approval is cryptographically bound to the SHA-256 hash of exact tool arguments.
           </p>
         </div>
+        <button
+          type="button"
+          onClick={load}
+          className="inline-flex items-center gap-2 px-5 py-2.5 border border-[#4A5638]/40 bg-[#E4E7DC]/60 text-sm font-semibold text-[#2F3A24] hover:bg-[#4A5638] hover:text-[#F3F1E9] transition-colors self-start"
+        >
+          <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />
+          Refresh
+        </button>
+      </header>
 
-        <div className="flex items-center gap-3">
-          <button
-            onClick={reloadApprovals}
-            disabled={refreshing}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#141713] hover:bg-[#191C18] text-[#A5A69C] hover:text-[#F0EEE5] text-xs font-mono rounded-lg border border-[#262C24] transition-colors disabled:opacity-50"
-          >
-            <RefreshCw size={12} className={refreshing ? 'animate-spin text-[#A2B89A]' : 'text-[#A2B89A]'} />
-            <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
-          </button>
-          <div className="px-3 py-1.5 rounded-lg bg-[#141713] border border-[#262C24] text-xs font-mono">
-            <span className="text-[#D4A359] font-bold">{pendingApprovals.length} Pending</span>
-            <span className="text-[#6F736A] mx-1.5">/</span>
-            <span className="text-[#A5A69C]">{approvals.length} Total</span>
+      <div className="grid grid-cols-3 border border-[#171916]/15 bg-[#EAE6DC]/55">
+        <div className="p-6">
+          <div className="section-label">Pending</div>
+          <div className="font-serif text-5xl text-[#655436] mt-2">{pending}</div>
+        </div>
+        <div className="p-6 border-l border-[#171916]/15">
+          <div className="section-label">Approved</div>
+          <div className="font-serif text-5xl text-[#2F3A24] mt-2">
+            {approvals.filter((a) => a.status === 'APPROVED').length}
+          </div>
+        </div>
+        <div className="p-6 border-l border-[#171916]/15">
+          <div className="section-label">Rejected</div>
+          <div className="font-serif text-5xl text-[#A64B3C] mt-2">
+            {approvals.filter((a) => a.status === 'REJECTED').length}
           </div>
         </div>
       </div>
 
-      {/* Action status notification */}
-      {actionMessage && (
-        <div className={`p-3.5 rounded-xl text-xs font-mono flex items-center justify-between border ${
-          actionMessage.type === 'success' 
-            ? 'bg-[#8FA887]/10 text-[#8FA887] border-[#8FA887]/30' 
-            : 'bg-[#C25D54]/10 text-[#C25D54] border-[#C25D54]/30'
-        }`}>
-          <span>{actionMessage.text}</span>
-          <button onClick={() => setActionMessage(null)} className="text-current hover:opacity-75 font-semibold">
-            Dismiss
-          </button>
+      {notice && (
+        <div
+          className={`border px-5 py-3.5 text-[15px] ${
+            notice.type === 'ok'
+              ? 'border-[#4A5638] bg-[#E4E7DC] text-[#2F3A24]'
+              : 'border-[#A64B3C] bg-[#A64B3C]/10 text-[#A64B3C]'
+          }`}
+        >
+          {notice.text}
+        </div>
+      )}
+      {error && (
+        <div className="border border-[#A64B3C] bg-[#A64B3C]/10 px-5 py-3.5 text-[15px] text-[#A64B3C]">
+          {error}
         </div>
       )}
 
-      {/* Pending Authorizations Section */}
-      <div className="space-y-3">
-        <div className="flex items-center gap-2">
-          <Clock size={14} className="text-[#D4A359]" />
-          <h2 className="text-xs font-mono uppercase tracking-widest text-[#F0EEE5] font-semibold">
-            Pending Authorizations ({pendingApprovals.length})
-          </h2>
-        </div>
-
-        {pendingApprovals.length === 0 ? (
-          <div className="p-8 text-center bg-[#141713] border border-[#262C24] rounded-xl space-y-2">
-            <CheckCircle2 size={24} className="mx-auto text-[#8FA887] mb-1" />
-            <div className="text-[#F0EEE5] font-medium text-xs">No Pending Approval Requests</div>
-            <p className="text-[11px] text-[#A5A69C] max-w-sm mx-auto">
-              All state-changing agent actions have been arbitrated. Incoming mutating tool calls will hold here awaiting explicit authorization.
-            </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {pendingApprovals.map(a => {
-              const risk = getRiskLevel(a.operation);
-              const isBusy = processingId === a.approval_id;
-
-              return (
-                <div 
-                  key={a.approval_id} 
-                  className="bg-[#191C18] border border-[#262C24] hover:border-[#343B32] rounded-xl overflow-hidden flex flex-col justify-between transition-colors shadow-xs"
-                >
-                  <div className="p-3.5 border-b border-[#262C24] bg-[#141713]/80 flex justify-between items-center">
-                    <div className="flex items-center gap-2">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#D4A359] animate-pulse" />
-                      <span className="text-[11px] font-bold font-mono text-[#D4A359]">
-                        PENDING AUTHORIZATION
-                      </span>
-                    </div>
-                    <span className="text-[10px] text-[#6F736A] font-mono">
-                      {new Date(a.timestamp).toLocaleTimeString()}
+      <div className="overflow-x-auto border border-[#171916]/15">
+        <table className="w-full text-left border-collapse">
+          <thead>
+            <tr className="bg-[#EAE6DC]/80 border-b border-[#171916]/15">
+              <th className="py-3.5 px-5 section-label">Approval ID</th>
+              <th className="py-3.5 px-5 section-label">Operation</th>
+              <th className="py-3.5 px-5 section-label">Request Hash (SHA-256)</th>
+              <th className="py-3.5 px-5 section-label">Status</th>
+              <th className="py-3.5 px-5 section-label text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#171916]/12 text-[14.5px]">
+            {loading ? (
+              <tr>
+                <td colSpan={5} className="py-12 text-center text-[#4A4C46] text-base">
+                  Loading approval queue…
+                </td>
+              </tr>
+            ) : approvals.length === 0 ? (
+              <tr>
+                <td colSpan={5} className="py-12 text-center text-[#4A4C46] text-base">
+                  No approval requests recorded.
+                </td>
+              </tr>
+            ) : (
+              approvals.map((req) => (
+                <tr key={req.approval_id} className="hover:bg-[#E4E7DC]/55 transition-colors">
+                  <td className="py-4 px-5 font-mono text-[13.5px] font-medium text-[#171916]">
+                    {req.approval_id}
+                  </td>
+                  <td className="py-4 px-5 font-mono text-[13.5px] text-[#171916]">
+                    {req.operation}
+                  </td>
+                  <td className="py-4 px-5 font-mono text-[13px] text-[#4A4C46] max-w-[300px] truncate">
+                    {req.request_hash}
+                  </td>
+                  <td className="py-4 px-5">
+                    <span
+                      className={`inline-block border px-2.5 py-1 font-mono text-xs font-semibold uppercase tracking-[0.08em] ${statusPill(
+                        req.status
+                      )}`}
+                    >
+                      {req.status}
                     </span>
-                  </div>
-                  
-                  <div className="p-4 flex-1 space-y-3 text-xs">
-                    <div>
-                      <div className="text-[10px] text-[#6F736A] uppercase tracking-wider font-semibold font-mono mb-1">
-                        Requested Operation
+                  </td>
+                  <td className="py-4 px-5 text-right whitespace-nowrap">
+                    {req.status === 'PENDING' ? (
+                      <div className="inline-flex gap-2.5">
+                        <button
+                          type="button"
+                          disabled={processingId === req.approval_id}
+                          onClick={() => handleAction(req.approval_id, 'approve')}
+                          className="px-4 py-2 bg-[#4A5638] text-[#F3F1E9] text-sm font-semibold hover:bg-[#2F3A24] transition-colors disabled:opacity-50"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          disabled={processingId === req.approval_id}
+                          onClick={() => handleAction(req.approval_id, 'reject')}
+                          className="px-4 py-2 border border-[#A64B3C] text-[#A64B3C] text-sm font-semibold hover:bg-[#A64B3C] hover:text-[#F3F1E9] transition-colors disabled:opacity-50"
+                        >
+                          Reject
+                        </button>
                       </div>
-                      <div className="font-mono text-[#F0EEE5] bg-[#141713] rounded-lg p-2.5 font-bold border border-[#262C24] truncate">
-                        {a.operation}
-                      </div>
-                    </div>
-                    
-                    <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
-                      <div>
-                        <div className="text-[10px] text-[#6F736A] uppercase tracking-wider font-semibold mb-0.5">Calling Agent</div>
-                        <div className="text-[#A5A69C] truncate">{a.agent_id}</div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] text-[#6F736A] uppercase tracking-wider font-semibold mb-0.5">Risk Tier</div>
-                        <div className={`font-bold ${risk.color}`}>{risk.level} RISK</div>
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="text-[10px] text-[#6F736A] uppercase tracking-wider font-semibold font-mono mb-0.5">
-                        Payload Hash Binding (SHA-256)
-                      </div>
-                      <div className="text-[10px] text-[#A5A69C] font-mono truncate bg-[#141713] px-2.5 py-1.5 rounded-lg border border-[#262C24]" title={a.request_hash}>
-                        {a.request_hash}
-                      </div>
-                    </div>
-
-                    <div className="pt-2 border-t border-[#262C24] flex items-center justify-between text-[10px] font-mono text-[#6F736A]">
-                      <span className="truncate max-w-[160px]" title={a.approval_id}>ID: {a.approval_id}</span>
-                      <span className="text-[#D4A359]">Awaiting decision</span>
-                    </div>
-                  </div>
-
-                  <div className="p-3 bg-[#141713] border-t border-[#262C24] flex gap-2">
-                    <button 
-                      disabled={isBusy}
-                      onClick={() => handleReject(a.approval_id)}
-                      className="flex-1 py-1.5 rounded-lg bg-[#C25D54]/10 hover:bg-[#C25D54]/20 text-[#C25D54] border border-[#C25D54]/30 transition-colors text-xs font-mono font-medium disabled:opacity-50"
-                    >
-                      {isBusy ? 'Processing...' : 'Reject Action'}
-                    </button>
-                    <button 
-                      disabled={isBusy}
-                      onClick={() => handleApprove(a.approval_id)}
-                      className="flex-1 py-1.5 rounded-lg bg-[#8FA887]/15 hover:bg-[#8FA887]/25 text-[#8FA887] border border-[#8FA887]/30 transition-colors text-xs font-mono font-bold disabled:opacity-50"
-                    >
-                      {isBusy ? 'Processing...' : 'Approve Execution'}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                    ) : (
+                      <span className="font-mono text-[13px] text-[#4A4C46]">Resolved</span>
+                    )}
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
       </div>
-
-      {/* Historical Resolved Authorizations Table (Clean rows, no nested cards) */}
-      {resolvedApprovals.length > 0 && (
-        <div className="space-y-3 pt-4 border-t border-[#262C24]">
-          <div className="flex items-center gap-2">
-            <Shield size={14} className="text-[#6F736A]" />
-            <h2 className="text-xs font-mono uppercase tracking-widest text-[#A5A69C] font-semibold">
-              Historical Approvals &amp; Audit ({resolvedApprovals.length})
-            </h2>
-          </div>
-
-          <div className="bg-[#191C18] border border-[#262C24] rounded-xl overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs font-mono">
-                <thead className="bg-[#141713] text-[#6F736A] uppercase tracking-wider text-[10px] border-b border-[#262C24]">
-                  <tr>
-                    <th className="py-2.5 px-3.5">Time</th>
-                    <th className="py-2.5 px-3.5">Operation</th>
-                    <th className="py-2.5 px-3.5">Agent</th>
-                    <th className="py-2.5 px-3.5">Hash Binding</th>
-                    <th className="py-2.5 px-3.5 text-right">Verdict</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#262C24]">
-                  {resolvedApprovals.map(a => {
-                    const isApproved = a.status === 'APPROVED';
-                    return (
-                      <tr key={a.approval_id} className="hover:bg-[#141713]/60 transition-colors">
-                        <td className="py-2.5 px-3.5 text-[#6F736A] whitespace-nowrap text-[11px]">
-                          {new Date(a.timestamp).toLocaleTimeString()}
-                        </td>
-                        <td className="py-2.5 px-3.5 font-bold text-[#F0EEE5]">
-                          {a.operation}
-                        </td>
-                        <td className="py-2.5 px-3.5 text-[#A5A69C] text-[11px]">
-                          {a.agent_id}
-                        </td>
-                        <td className="py-2.5 px-3.5 text-[#6F736A] text-[10px] truncate max-w-xs font-mono" title={a.request_hash}>
-                          {a.request_hash}
-                        </td>
-                        <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                            isApproved
-                              ? 'bg-[#8FA887]/10 text-[#8FA887] border-[#8FA887]/25'
-                              : 'bg-[#C25D54]/10 text-[#C25D54] border-[#C25D54]/25'
-                          }`}>
-                            {a.status}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

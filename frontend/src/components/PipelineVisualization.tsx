@@ -1,129 +1,238 @@
-import React from 'react';
-import {
-  Layers,
-  Shield,
-  Compass,
-  AlertTriangle,
-  FileCode,
-  ShieldCheck,
-  Database,
-  Check,
-} from 'lucide-react';
+import React, { useState } from 'react';
+import { motion } from 'framer-motion';
+
+interface PipelineStage {
+  id: string;
+  num: string;
+  name: string;
+  short: string;
+  detail: string;
+  decision: string;
+}
+
+const STAGES: PipelineStage[] = [
+  {
+    id: 'provenance',
+    num: '01',
+    name: 'Provenance',
+    short: 'HMAC-SHA256',
+    detail:
+      'Verifies cryptographic signature over operation, canonical arguments, and request_id from the trusted MCP transport.',
+    decision: 'BLOCK if tampered / missing',
+  },
+  {
+    id: 'replay',
+    num: '02',
+    name: 'Replay',
+    short: 'Nonce PK',
+    detail:
+      'Atomically consumes request_id in SQLite for state-changing operations to reject duplicate or replayed tool calls.',
+    decision: 'BLOCK on collision',
+  },
+  {
+    id: 'capability',
+    num: '03',
+    name: 'Capability',
+    short: 'Allowlist',
+    detail:
+      'Checks explicit per-agent capability allowlist with strict fail-closed defaults for unknown operations.',
+    decision: 'BLOCK if unauthorized',
+  },
+  {
+    id: 'destination',
+    num: '04',
+    name: 'Destination',
+    short: '1:1 Binding',
+    detail:
+      'Enforces strict capability-to-destination mapping so Gmail tools cannot target Calendar or arbitrary endpoints.',
+    decision: 'BLOCK on mismatch',
+  },
+  {
+    id: 'risk',
+    num: '05',
+    name: 'Risk',
+    short: 'Static Tier',
+    detail:
+      'Classifies operation into LOW, MEDIUM, or HIGH risk tiers. Unknown operations fail closed to HIGH.',
+    decision: 'BLOCK if HIGH',
+  },
+  {
+    id: 'context',
+    num: '06',
+    name: 'Context & Taint',
+    short: 'Session Guard',
+    detail:
+      'Validates environment/mode and checks per-session taint state from untrusted external reads before executing sinks.',
+    decision: 'BLOCK tainted sinks',
+  },
+  {
+    id: 'approval',
+    num: '07',
+    name: 'Approval',
+    short: 'SHA-256 Bind',
+    detail:
+      'Pauses state-changing requests until a human approves the exact argument hash via the VETO dashboard.',
+    decision: 'REQUIRE_APPROVAL',
+  },
+  {
+    id: 'adapter',
+    num: '08',
+    name: 'Adapter',
+    short: 'Isolated I/O',
+    detail:
+      'Forwards validated requests to Gmail, Calendar, or controlled downstream services with OAuth tokens isolated from logs.',
+    decision: 'ALLOW & Execute',
+  },
+];
 
 export const PipelineVisualization: React.FC = () => {
-  const stages = [
-    {
-      id: 'prov',
-      label: 'Provenance',
-      status: 'Verified',
-      hasCheck: true,
-      icon: <Layers size={12} className="text-[#A2B89A]" />,
-    },
-    {
-      id: 'cap',
-      label: 'Capability',
-      status: 'Allowed',
-      hasCheck: false,
-      icon: <Shield size={12} className="text-[#A2B89A]" />,
-    },
-    {
-      id: 'dest',
-      label: 'Destination',
-      status: 'Trusted',
-      hasCheck: true,
-      icon: <Compass size={12} className="text-[#A2B89A]" />,
-    },
-    {
-      id: 'risk',
-      label: 'Risk',
-      status: 'Low',
-      hasCheck: false,
-      icon: <AlertTriangle size={12} className="text-[#A2B89A]" />,
-    },
-    {
-      id: 'ctx',
-      label: 'Context',
-      status: 'Valid',
-      hasCheck: false,
-      icon: <FileCode size={12} className="text-[#A2B89A]" />,
-    },
-    {
-      id: 'final',
-      label: 'Final Decision',
-      status: 'Allowed',
-      hasCheck: false,
-      icon: <ShieldCheck size={12} className="text-[#A2B89A]" />,
-    },
-  ];
+  const [selectedId, setSelectedId] = useState<string>('context');
+  const activeStage = STAGES.find((s) => s.id === selectedId) || STAGES[0];
 
   return (
-    <div className="w-full bg-[#141713] border border-[#262C24] rounded-2xl px-5 py-3 select-none">
-      {/* Header */}
-      <div className="flex items-center gap-2 mb-2.5">
-        <span className="text-[9.5px] font-mono uppercase tracking-[0.2em] text-[#A5A69C] font-semibold">
-          SECURITY PIPELINE
-        </span>
-        <div className="flex items-center gap-1 text-[9.5px] font-mono text-[#8FA887]">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#8FA887] shadow-[0_0_6px_#8FA887]" />
-          <span>Live</span>
+    <div className="bg-[#2F3A24] text-[#F3F1E9] border border-[#2F3A24]">
+      {/* Band Header */}
+      <div className="px-6 md:px-10 py-6 border-b border-[#F3F1E9]/18 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <div className="font-mono text-xs font-semibold uppercase tracking-[0.18em] text-[#B5A17B]">
+            02 / Deterministic Enforcement Pipeline
+          </div>
+          <h2 className="font-serif text-3xl md:text-4xl font-normal tracking-[-0.01em] mt-1.5">
+            Eight sequential boundaries before action
+          </h2>
+        </div>
+        <div className="font-mono text-xs uppercase tracking-[0.14em] text-[#E4E7DC]/75">
+          Select a stage to inspect
         </div>
       </div>
 
-      {/* Main Track & Downstream Execution Row */}
-      <div className="flex items-center justify-between gap-4">
-        {/* Stages Track */}
-        <div className="flex-1 relative">
-          {/* Thin connecting guide line */}
-          <div
-            className="absolute top-[14px] left-[7%] right-[7%] h-[1px] bg-[#262C24]"
-            aria-hidden="true"
-          />
+      {/* Crisp 1px SVG Connector + Node Rail */}
+      <div className="px-6 md:px-10 py-9 overflow-x-auto">
+        <div className="min-w-[880px]">
+          <svg
+            viewBox="0 0 980 132"
+            className="w-full h-auto block"
+            role="img"
+            aria-label="VETO 8-stage deterministic security pipeline diagram"
+          >
+            <line
+              x1="60"
+              y1="56"
+              x2="920"
+              y2="56"
+              stroke="rgba(243,241,233,0.28)"
+              strokeWidth="1"
+            />
+            <line
+              x1="60"
+              y1="56"
+              x2="920"
+              y2="56"
+              stroke="#B5A17B"
+              strokeWidth="1.5"
+              strokeDasharray="6 6"
+              className="animate-signal-flow"
+            />
 
-          <div className="grid grid-cols-6 gap-1 relative z-10">
-            {stages.map((stg) => (
-              <div key={stg.id} className="flex flex-col items-center text-center">
-                {/* Circular Icon Container */}
-                <div className="w-7 h-7 rounded-full bg-[#191C18] border border-[#262C24] flex items-center justify-center shadow-xs">
-                  {stg.icon}
-                </div>
-
-                {/* Stage Name */}
-                <span className="mt-1 text-[10.5px] font-sans font-medium text-[#F0EEE5] truncate max-w-full leading-tight">
-                  {stg.label}
-                </span>
-
-                {/* Stage Status */}
-                <span className="text-[9px] font-mono text-[#A2B89A] flex items-center justify-center gap-0.5 mt-0.5 leading-none">
-                  {stg.hasCheck && <Check size={9} className="shrink-0 stroke-[2.5]" />}
-                  <span>{stg.status}</span>
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Vertical Divider */}
-        <div className="w-[1px] h-11 bg-[#262C24] shrink-0 mx-2" />
-
-        {/* Downstream Execution Panel on Right */}
-        <div className="shrink-0 flex flex-col space-y-1">
-          <div className="text-[8.5px] font-mono uppercase tracking-wider text-[#6F736A]">
-            DOWNSTREAM EXECUTION
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-full bg-[#191C18] border border-[#262C24] flex items-center justify-center shrink-0">
-              <Database size={12} className="text-[#A2B89A]" />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-[11px] font-medium text-[#F0EEE5] leading-tight">Executed</span>
-              <span className="text-[9px] font-mono text-[#8FA887] flex items-center gap-1 leading-tight">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#8FA887]" />
-                2.3s
-              </span>
-            </div>
-          </div>
+            {STAGES.map((stage, idx) => {
+              const cx = 60 + idx * 122.85;
+              const isSelected = stage.id === selectedId;
+              const isLast = idx === STAGES.length - 1;
+              return (
+                <g
+                  key={stage.id}
+                  onClick={() => setSelectedId(stage.id)}
+                  style={{ cursor: 'pointer' }}
+                >
+                  <line
+                    x1={cx}
+                    y1="82"
+                    x2={cx}
+                    y2="98"
+                    stroke={isSelected ? '#B5A17B' : 'rgba(243,241,233,0.3)'}
+                    strokeWidth="1"
+                  />
+                  <rect
+                    x={cx - 53}
+                    y="28"
+                    width="106"
+                    height="56"
+                    fill={isSelected ? '#F3F1E9' : '#2F3A24'}
+                    stroke={
+                      isSelected
+                        ? '#F3F1E9'
+                        : isLast
+                        ? '#B5A17B'
+                        : 'rgba(243,241,233,0.45)'
+                    }
+                    strokeWidth={isSelected ? '1.5' : '1'}
+                  />
+                  <text
+                    x={cx}
+                    y="49"
+                    textAnchor="middle"
+                    fontFamily="JetBrains Mono, monospace"
+                    fontSize="10.5"
+                    fontWeight="600"
+                    fill={isSelected ? '#4A5638' : '#B5A17B'}
+                    letterSpacing="1.2"
+                  >
+                    {stage.num}
+                  </text>
+                  <text
+                    x={cx}
+                    y="69"
+                    textAnchor="middle"
+                    fontFamily="Manrope, sans-serif"
+                    fontSize="11.5"
+                    fontWeight={isSelected ? '700' : '500'}
+                    fill={isSelected ? '#171916' : '#F3F1E9'}
+                  >
+                    {stage.name}
+                  </text>
+                  <text
+                    x={cx}
+                    y="116"
+                    textAnchor="middle"
+                    fontFamily="JetBrains Mono, monospace"
+                    fontSize="10"
+                    fill={isSelected ? '#F3F1E9' : '#E4E7DC'}
+                    opacity={isSelected ? '1' : '0.7'}
+                  >
+                    {stage.short}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
         </div>
       </div>
+
+      {/* Selected Node Readout */}
+      <motion.div
+        key={activeStage.id}
+        initial={{ opacity: 0, y: 4 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.2 }}
+        className="px-6 md:px-10 py-6 border-t border-[#F3F1E9]/18 grid grid-cols-1 md:grid-cols-12 gap-5 items-center"
+      >
+        <div className="md:col-span-3">
+          <div className="font-mono text-xs font-semibold uppercase tracking-[0.16em] text-[#B5A17B]">
+            Layer {activeStage.num}
+          </div>
+          <div className="font-serif text-3xl text-[#F3F1E9] mt-1">
+            {activeStage.name}
+          </div>
+        </div>
+        <div className="md:col-span-6 text-[15px] leading-relaxed text-[#E4E7DC]">
+          {activeStage.detail}
+        </div>
+        <div className="md:col-span-3 md:text-right">
+          <span className="inline-block border border-[#B5A17B]/70 bg-[#4A5638]/50 px-4 py-1.5 font-mono text-xs uppercase tracking-[0.1em] text-[#F3F1E9]">
+            {activeStage.decision}
+          </span>
+        </div>
+      </motion.div>
     </div>
   );
 };
